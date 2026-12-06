@@ -1,10 +1,10 @@
 name: ml-retraining-pipeline
 
 x-runtime: &runtime
-  image: ml-retraining-pipeline-runtime:issue1
+  image: ${COMPOSE_PROJECT_NAME:-ml-retraining-pipeline}-runtime:issue1
   pull_policy: never
   working_dir: /opt/airflow
-  volumes: &shared
+  volumes:
     - ./src:/opt/airflow/src:ro
     - ./data:/opt/airflow/data
 
@@ -103,7 +103,7 @@ services:
     command: ["--bind", "0.0.0.0:5001", "src.router.app:create_app()"]
     environment:
       MODEL_B_TRAFFIC_SHARE: ${MODEL_B_TRAFFIC_SHARE:-0.5}
-    ports: ["127.0.0.1:5001:5001"]
+    ports: ["127.0.0.1:${ROUTER_HOST_PORT:-5001}:5001"]
     healthcheck:
       <<: *probe
       test: ["CMD", "curl", "-fsS", "http://localhost:5001/health"]

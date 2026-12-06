@@ -98,7 +98,7 @@ docker compose exec -T scheduler python tests/check_dag.py --verify <DAG_RUN_ID>
 ## Диагностика
 
 - Если Docker сообщает об отсутствии named pipe, запустите Linux engine Docker Desktop и проверьте `docker info`.
-- При занятом порте выполните `Get-NetTCPConnection -State Listen -LocalPort 5000,5001,8080`. Для запуска нужны три свободных порта.
+- При занятом порте выполните `Get-NetTCPConnection -State Listen -LocalPort 5000,5001,8080`. Если занят только 5001, перед запуском задайте в PowerShell `$env:ROUTER_HOST_PORT="15001"` и проверяйте Flask по адресу `http://127.0.0.1:15001/health`. Внутри сети Compose порт Flask остаётся 5001.
 - При задержке инициализации проверьте `docker compose ps -a` и `docker compose logs --tail=100 postgres airflow-init scheduler`. Причину ошибки DAG показывает `airflow dags list-import-errors` внутри scheduler.
 - При завершении процесса с кодом 137 проверьте доступную Docker память и `docker stats --no-stream`. Для экономии ресурсов настроены один web worker, один процесс разбора DAG и параллелизм задач 2.
 - При сетевой ошибке сборки проверьте доступность указанного в сообщении реестра или пакета. Для повторной сборки используйте `docker compose build airflow-init`. База и артефакты находятся в отдельных томах.
