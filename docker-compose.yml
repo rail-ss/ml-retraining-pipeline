@@ -1,0 +1,113 @@
+name: ml-retraining-pipeline
+
+x-runtime: &runtime
+  image: ${COMPOSE_PROJECT_NAME:-ml-retraining-pipeline}-runtime:issue1
+  pull_policy: never
+  working_dir: /opt/airflow
+  volumes:
+    - ./src:/opt/airflow/src:ro
+    - ./data:/opt/airflow/data
+
+x-probe: &probe
+  interval: 15s
+  timeout: 10s
+  retries: 12
+  start_period: 45s
+
+x-airflow: &airflow
+  <<: *runtime
+  environment: &airflow-env
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__PARALLELISM: "2"
+    AIRFLOW__SCHEDULER__PARSING_PROCESSES: "1"
+    AIRFLOW__WEBSERVER__WORKERS: "1"
+    AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW_WEB_SECRET:-local-demo-only}
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER:-airflow}:${POSTGRES_PASSWORD:-airflow_demo}@postgres/${POSTGRES_DB:-airflow}
+    MLFLOW_TRACKING_URI: ${MLFLOW_TRACKING_URI:-http://mlflow:5000}
+    PSI_THRESHOLD: ${PSI_THRESHOLD:-0.2}
+    OPENBLAS_NUM_THREADS: "1"
+    PYTHONPATH: /opt/airflow
+  volumes:
+    - ./dags:/opt/airflow/dags:ro
+    - ./src:/opt/airflow/src:ro
+    - ./data:/opt/airflow/data
+    - ./logs:/opt/airflow/logs
+    - ./tests:/opt/airflow/tests:ro
+  depends_on:
+    airflow-init:
+      condition: service_completed_successfully
+    mlflow:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:16.8-bookworm
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-airflow}
+      POSTGRES_USER: ${POSTGRES_USER:-airflow}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-airflow_demo}
+    volumes:
+      - airflow-db:/var/lib/postgresql/data
+    healthcheck:
+      <<: *probe
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+
+  airflow-init:
+    <<: *airflow
+    build: .
+    environment:
+      <<: *airflow-env
+      _AIRFLOW_DB_MIGRATE: "true"
+      _AIRFLOW_WWW_USER_CREATE: "true"
+      _AIRFLOW_WWW_USER_USERNAME: ${AIRFLOW_ADMIN_USER:-admin}
+      _AIRFLOW_WWW_USER_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD:-admin_demo}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: ["version"]
+
+  mlflow:
+    <<: *runtime
+    entrypoint: ["mlflow"]
+    command: ["server", "--host", "0.0.0.0", "--port", "5000", "--workers", "1",
+              "--backend-store-uri", "sqlite:////opt/airflow/mlflow-store/metadata.db",
+              "--artifacts-destination", "/opt/airflow/mlflow-store/artifacts"]
+    ports: ["127.0.0.1:5000:5000"]
+    volumes:
+      - ./src:/opt/airflow/src:ro
+      - ./data:/opt/airflow/data
+      - mlflow-store:/opt/airflow/mlflow-store
+    healthcheck:
+      <<: *probe
+      test: ["CMD", "curl", "-fsS", "http://localhost:5000/health"]
+
+  airflow:
+    <<: *airflow
+    command: webserver
+    ports: ["127.0.0.1:8080:8080"]
+    healthcheck:
+      <<: *probe
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/health"]
+
+  scheduler:
+    <<: *airflow
+    command: scheduler
+    healthcheck:
+      <<: *probe
+      test: ["CMD-SHELL", "airflow jobs check --job-type SchedulerJob --hostname \"$$(hostname)\""]
+
+  router:
+    <<: *runtime
+    entrypoint: ["gunicorn"]
+    command: ["--bind", "0.0.0.0:5001", "src.router.app:create_app()"]
+    environment:
+      MODEL_B_TRAFFIC_SHARE: ${MODEL_B_TRAFFIC_SHARE:-0.5}
+    ports: ["127.0.0.1:${ROUTER_HOST_PORT:-5001}:5001"]
+    healthcheck:
+      <<: *probe
+      test: ["CMD", "curl", "-fsS", "http://localhost:5001/health"]
+
+volumes:
+  airflow-db:
+  mlflow-store:

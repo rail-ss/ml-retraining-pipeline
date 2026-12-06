@@ -1,0 +1,11 @@
+FROM apache/airflow:slim-2.10.5-python3.11
+
+# Install the database driver and Airflow's FAB auth manager at release constraints.
+RUN pip install --no-cache-dir "apache-airflow[postgres,fab]==2.10.5" \
+    --constraint "${HOME}/constraints.txt"
+
+COPY requirements.txt /tmp/project-requirements.txt
+RUN pip install --no-cache-dir -r /tmp/project-requirements.txt \
+    && pip check \
+    && python -c "import pycaret, mlflow; from pycaret.classification import ClassificationExperiment" \
+    && mkdir -p /opt/airflow/mlflow-store/artifacts
