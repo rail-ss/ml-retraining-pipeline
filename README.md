@@ -17,7 +17,7 @@ Compose собирает один Python-образ для Airflow, MLflow и Fl
 
 | Компонент | Версия |
 | --- | --- |
-| Python / Airflow | 3.11 / 2.10.5 |
+| Python / Airflow | 3.11.11 / 2.10.5 |
 | PostgreSQL / MLflow | 16.8 / 2.17.2 |
 | PyCaret / scikit-learn | 3.3.2 / 1.4.2 |
 | NumPy / pandas / SciPy | 1.26.4 / 2.1.4 / 1.11.4 |
@@ -30,7 +30,7 @@ MLflow 2.17.2 поддерживает стадии Model Registry. В этой 
 
 ## Первый запуск
 
-Нужны Git, Docker Engine с Linux-контейнерами и Compose v2. На Windows подходит Docker Desktop с WSL2. Минимальный ориентир задания — 4 ГБ ОЗУ для Docker. Фактическое потребление зависит от сборки и нагрузки. Нужен доступ к Docker Hub и PyPI для первой сборки. Порты 5000, 5001 и 8080 должны быть свободны. Python и GNU Make на хосте необязательны.
+Нужны Git, Docker Engine с Linux-контейнерами и Compose v2. На Windows подходит Docker Desktop с WSL2. Минимальный ориентир задания — 4 ГБ ОЗУ для Docker. Стенд проверен на WSL2 с доступными Docker 6,6 ГиБ. Минимальный рабочий объём памяти экспериментально не измерялся. Нужен доступ к Docker Hub и PyPI для первой сборки. Порты 5000, 5001 и 8080 должны быть свободны. Python и GNU Make на хосте необязательны.
 
 В корне чистого клона рабочей версии выполните `make up` или следующую команду PowerShell. Первый запуск загружает образы и устанавливает зависимости.
 
@@ -65,7 +65,7 @@ docker compose ps -a
 
 ```powershell
 (Invoke-WebRequest http://127.0.0.1:5001/health).StatusCode
-docker compose exec -T airflow pip check
+docker compose exec -T airflow python -m pip check
 docker compose exec -T airflow python -c "import pycaret, mlflow; print(pycaret.__version__, mlflow.__version__)"
 docker compose exec -T scheduler airflow dags list-import-errors
 docker compose exec -T scheduler python tests/check_dag.py
