@@ -14,8 +14,9 @@ dist/
 .env
 .env.*
 !.env.example
-/mlruns/
-/mlartifacts/
+mlruns/
+mlartifacts/
+*.log
 /logs/*
 !/logs/.gitkeep
 /data/processed/*

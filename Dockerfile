@@ -9,3 +9,6 @@ RUN pip install --no-cache-dir -r /tmp/project-requirements.txt \
     && pip check \
     && python -c "import pycaret, mlflow; from pycaret.classification import ClassificationExperiment" \
     && mkdir -p /opt/airflow/mlflow-store/artifacts
+
+# Mount point of the airflow-logs volume: Docker copies this owner (airflow, GID 0) into an empty volume.
+RUN mkdir -p /opt/airflow/logs

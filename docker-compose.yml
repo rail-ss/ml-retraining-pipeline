@@ -32,7 +32,8 @@ x-airflow: &airflow
     - ./dags:/opt/airflow/dags:ro
     - ./src:/opt/airflow/src:ro
     - ./data:/opt/airflow/data
-    - ./logs:/opt/airflow/logs
+    - airflow-logs:/opt/airflow/logs
+    - ./scripts:/opt/airflow/scripts:ro
     - ./tests:/opt/airflow/tests:ro
   depends_on:
     airflow-init:
@@ -58,14 +59,13 @@ services:
     build: .
     environment:
       <<: *airflow-env
-      _AIRFLOW_DB_MIGRATE: "true"
-      _AIRFLOW_WWW_USER_CREATE: "true"
-      _AIRFLOW_WWW_USER_USERNAME: ${AIRFLOW_ADMIN_USER:-admin}
-      _AIRFLOW_WWW_USER_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD:-admin_demo}
+      AIRFLOW_ADMIN_USER: ${AIRFLOW_ADMIN_USER:-admin}
+      AIRFLOW_ADMIN_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD:-admin_demo}
     depends_on:
       postgres:
         condition: service_healthy
-    command: ["version"]
+    # The image entrypoint waits for the database, then runs the checked initialisation.
+    command: ["python", "/opt/airflow/scripts/airflow_init.py"]
 
   mlflow:
     <<: *runtime
@@ -110,4 +110,5 @@ services:
 
 volumes:
   airflow-db:
+  airflow-logs:
   mlflow-store:

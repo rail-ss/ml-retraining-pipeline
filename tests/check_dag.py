@@ -49,6 +49,9 @@ def verify(dag_id: str, expected_run: str | None) -> None:
     experiment = client.get_experiment_by_name("infrastructure-healthcheck")
     if experiment is None:
         raise LookupError("Missing smoke experiment")
+    if experiment.lifecycle_stage != "active":
+        raise RuntimeError(f"Smoke experiment {experiment.experiment_id} is "
+                           f"{experiment.lifecycle_stage}, expected active")
     if expected_run:
         run = client.get_run(expected_run)
     else:
@@ -56,6 +59,8 @@ def verify(dag_id: str, expected_run: str | None) -> None:
         if len(runs) != 1:
             raise RuntimeError(f"Expected one MLflow run, found {len(runs)}")
         run = runs[0]
+    if run.info.lifecycle_stage != "active":
+        raise RuntimeError(f"MLflow run {run.info.run_id} is {run.info.lifecycle_stage}, expected active")
     if (run.info.experiment_id != experiment.experiment_id or run.info.status != "FINISHED"
             or run.data.tags.get("airflow.run_id") != dag_id
             or run.data.metrics.get("reachable") != 1):
