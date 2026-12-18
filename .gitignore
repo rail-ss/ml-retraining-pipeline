@@ -23,3 +23,5 @@ mlartifacts/
 !/data/processed/.gitkeep
 /data/raw/*
 !/data/raw/.gitkeep
+/reports/drift_*.json
+/reports/.drift-*
