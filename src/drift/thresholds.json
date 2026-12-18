@@ -1,0 +1,7 @@
+{
+  "moderate": 0.1,
+  "significant": 0.2,
+  "min_features": 3,
+  "key_features": ["AGE", "LIMIT_BAL", "PAY_0", "PAY_2", "PAY_3", "PAY_4", "PAY_5", "PAY_6",
+                   "BILL_AMT1", "BILL_AMT2", "BILL_AMT3", "BILL_AMT4", "BILL_AMT5", "BILL_AMT6"]
+}
