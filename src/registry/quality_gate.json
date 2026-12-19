@@ -1,0 +1,4 @@
+{
+  "f1_tolerance": 0.01,
+  "roc_auc_tolerance": 0.01
+}

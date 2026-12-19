@@ -30,6 +30,28 @@ def _track_split(meta, samples, folds):
     mlflow.log_params(meta)
 
 
+def same_rows(x_train, y_train, train) -> bool:
+    """True if PyCaret kept the rows, their order and their values.
+
+    setup stores features downcast (float32, int8), so non-integer amounts, e.g. after
+    limit_shift, are compared at float32 precision. An integer storage type must hold
+    every value exactly: truncated fractions or overflow fail, as do other float types.
+    """
+    if list(x_train.columns) != list(FEATURES):
+        return False
+    expected = train[list(FEATURES)].astype(x_train.dtypes.to_dict())
+    for f in FEATURES:
+        stored = x_train[f].dtype
+        if np.issubdtype(stored, np.integer):
+            if not np.array_equal(expected[f].to_numpy(dtype=float),
+                                  train[f].to_numpy(dtype=float)):
+                return False
+        elif stored not in (np.float32, np.float64):
+            return False
+    return (np.array_equal(x_train.to_numpy(), expected.to_numpy())
+            and np.array_equal(y_train.to_numpy(), train["default"].to_numpy()))
+
+
 def _train(data_path, run_name, sample, version, session_id, started):
     from pycaret.classification import ClassificationExperiment
 
@@ -65,8 +87,7 @@ def _train(data_path, run_name, sample, version, session_id, started):
                            n_select=3, cv="StratifiedGroupKFold / PredefinedSplit",
                            n_iter=3, features=list(FEATURES), threshold_grid="0.01:0.01:0.99"))
     _track_split(meta, dict(source=frame, train=train, reserve=reserve, holdout=holdout), cv)
-    if (not np.array_equal(exp.X_train.to_numpy(), train[list(FEATURES)].to_numpy())
-            or not np.array_equal(exp.y_train.to_numpy(), train["default"].to_numpy())):
+    if not same_rows(exp.X_train, exp.y_train, train):
         raise RuntimeError("PyCaret reordered training data")
     mark("setup")
 
