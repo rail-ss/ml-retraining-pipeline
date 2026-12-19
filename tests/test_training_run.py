@@ -31,6 +31,38 @@ def test_serialization_and_threshold(tmp_path):
     assert np.all(result.prediction == (result.probability >= threshold))
 
 
+def test_row_order_check_allows_pycaret_downcast():
+    train = pd.DataFrame(1, index=range(4), columns=FEATURES).astype("int64")
+    train["LIMIT_BAL"] = np.array([10_001, 20_003, 30_007, 40_009]) * 1.35  # limit_shift amounts
+    train["AGE"] = [20, 30, 40, 50]
+    train["default"] = [0, 1, 0, 1]
+    stored = train[list(FEATURES)].astype({f: "float32" if f == "LIMIT_BAL" else "int8"
+                                           for f in FEATURES})
+    assert not np.array_equal(stored.to_numpy(), train[list(FEATURES)].to_numpy())
+    assert run.same_rows(stored, train["default"], train)
+    swapped = stored.iloc[[1, 0, 2, 3]].reset_index(drop=True)
+    assert not run.same_rows(swapped, train["default"], train)
+    assert not run.same_rows(stored, train["default"].iloc[::-1].reset_index(drop=True), train)
+    assert not run.same_rows(stored[list(FEATURES)[::-1]], train["default"], train)
+
+
+@pytest.mark.parametrize("dtype", ["int32", "int64", "float16"])
+def test_row_order_check_rejects_lossy_storage(dtype):
+    train = pd.DataFrame(1, index=range(4), columns=FEATURES).astype("int64")
+    train["BILL_AMT1"] = np.array([10_001, 20_003, 30_007, 40_009]) * 1.35  # fractional
+    train["default"] = [0, 1, 0, 1]
+    stored = train[list(FEATURES)].astype({f: "int8" for f in FEATURES} | {"BILL_AMT1": dtype})
+    assert not run.same_rows(stored, train["default"], train)
+
+
+def test_row_order_check_accepts_exact_integer_storage():
+    train = pd.DataFrame(1, index=range(4), columns=FEATURES).astype("float64")
+    train["LIMIT_BAL"] = [10_000., 20_000., 30_000., 40_000.]
+    train["default"] = [0, 1, 0, 1]
+    stored = train[list(FEATURES)].astype({f: "int32" for f in FEATURES})
+    assert run.same_rows(stored, train["default"], train)
+
+
 def test_unavailable_algorithm():
     exp = Mock()
     exp.models.return_value = pd.DataFrame(index=["lr", "rf", "et", "lightgbm", "xgboost"])
