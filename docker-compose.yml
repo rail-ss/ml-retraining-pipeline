@@ -23,7 +23,7 @@ x-airflow: &airflow
     AIRFLOW__SCHEDULER__PARSING_PROCESSES: "1"
     AIRFLOW__WEBSERVER__WORKERS: "1"
     AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW_WEB_SECRET:-local-demo-only}
-    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER:-airflow}:${POSTGRES_PASSWORD:-airflow_demo}@postgres/${POSTGRES_DB:-airflow}
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: &metadata_db postgresql+psycopg2://${POSTGRES_USER:-airflow}:${POSTGRES_PASSWORD:-airflow_demo}@postgres/${POSTGRES_DB:-airflow}
     MLFLOW_TRACKING_URI: ${MLFLOW_TRACKING_URI:-http://mlflow:5000}
     PSI_THRESHOLD: ${PSI_THRESHOLD:-0.2}
     OPENBLAS_NUM_THREADS: "1"
@@ -73,7 +73,7 @@ services:
     command: ["server", "--host", "0.0.0.0", "--port", "5000", "--workers", "1",
               "--backend-store-uri", "sqlite:////opt/airflow/mlflow-store/metadata.db",
               "--artifacts-destination", "/opt/airflow/mlflow-store/artifacts"]
-    ports: ["127.0.0.1:5000:5000"]
+    ports: ["127.0.0.1:${MLFLOW_HOST_PORT:-5000}:5000"]
     volumes:
       - ./src:/opt/airflow/src:ro
       - ./data:/opt/airflow/data
@@ -85,7 +85,7 @@ services:
   airflow:
     <<: *airflow
     command: webserver
-    ports: ["127.0.0.1:8080:8080"]
+    ports: ["127.0.0.1:${AIRFLOW_HOST_PORT:-8080}:8080"]
     healthcheck:
       <<: *probe
       test: ["CMD", "curl", "-fsS", "http://localhost:8080/health"]
@@ -111,6 +111,9 @@ services:
       MODEL_B_TRAFFIC_SHARE: ${MODEL_B_TRAFFIC_SHARE:-0.5}
       AB_SALT: ${AB_SALT:-credit-default-ab-v1}
       AB_LOG_DIR: logs
+      # src.demo s3 and summary verify the same DagRuns as the scheduler.
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: *metadata_db
+      PGOPTIONS: "-c default_transaction_read_only=on"
       OPENBLAS_NUM_THREADS: "1"
     volumes:
       - ./src:/opt/airflow/src:ro

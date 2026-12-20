@@ -41,10 +41,31 @@ def _write_distribution(path: Path, distribution: dict) -> None:
             writer.writerow((i, *(repr(float(c[i])) if i < len(c) else "" for c in columns)))
 
 
+def _training_b(design, path: Path, report: Path | None) -> dict:
+    """Resolve missing training context in frozen designs without consulting live stages."""
+    model = design["model_b"]
+    training = model["training"]
+    if training.get("scenario") and training.get("intensity") is not None:
+        return training
+    version = training.get("data_version")
+    if report:
+        drift = json.loads(report.read_bytes())
+        if not version or drift["dataset"]["version"] != version:
+            raise DesignError("Training report does not match model B data_version")
+        return drift
+    s2 = path.with_name("s2.json")
+    if s2.is_file():
+        candidate = json.loads(s2.read_bytes()).get("model_b", {})
+        if (candidate.get("version"), candidate.get("run_id")) == (model["version"], model["run_id"]):
+            return candidate.get("params", {})
+    return {}
+
+
 def run(args) -> int:
     try:
         design, design_sha = load_design(args.design)
-    except (DesignError, OSError) as exc:
+        training = _training_b(design, Path(args.design), args.training_report)
+    except (DesignError, OSError, ValueError, KeyError) as exc:
         log.error("Design rejected, nothing analysed and nothing applied: %s", exc)
         return 2
     out = Path(args.out)
@@ -70,14 +91,15 @@ def run(args) -> int:
     _write_distribution(out / "bootstrap_distribution.csv", distribution)
     figures(results, distribution, out / "figures")
     registry = None
+    context = dict(figures_dir="figures", notes=args.note, design_path=Path(args.design),
+                   training_b=training)
     mode = "compute"
     if args.apply:
         from src.analysis.apply import InvalidResult, StaleDecision, apply
 
         mode = "apply"
-        (out / "ab_report.md").write_text(render(results, design, figures_dir="figures",
-                                                 registry=None, mode="compute",
-                                                 notes=args.note), encoding="utf-8")
+        (out / "ab_report.md").write_text(render(
+            results, design, registry=None, mode="compute", **context), encoding="utf-8")
         try:
             registry = apply(results, design, out, design_sha256=design_sha)
         except (InvalidResult, StaleDecision) as exc:
@@ -85,9 +107,8 @@ def run(args) -> int:
             return 3
         (out / "registry.json").write_text(json.dumps(registry, indent=2, ensure_ascii=False,
                                                       default=str) + "\n", encoding="utf-8")
-    (out / "ab_report.md").write_text(render(results, design, figures_dir="figures",
-                                             registry=registry, mode=mode, notes=args.note),
-                                      encoding="utf-8")
+    (out / "ab_report.md").write_text(render(
+        results, design, registry=registry, mode=mode, **context), encoding="utf-8")
     summary = dict(experiment_id=results["experiment_id"], mode=mode,
                    decision=results["decision"]["decision"],
                    conclusion=results["decision"]["conclusion"],
@@ -111,6 +132,8 @@ def main(argv=None) -> int:
     p.add_argument("--configs", type=Path, help="ab_configs.jsonl")
     p.add_argument("--summary", type=Path, help="ab_simulation_<id>.json")
     p.add_argument("--simulation-id", help="required if the label file holds several runs")
+    p.add_argument("--training-report", type=Path,
+                   help="optional drift report for B's training data version in older designs")
     p.add_argument("--data-root", type=Path, help="default: the data root of the design")
     p.add_argument("--out", type=Path, default=Path("logs/ab-analysis"))
     p.add_argument("--apply", action="store_true",

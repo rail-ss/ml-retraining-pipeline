@@ -25,5 +25,6 @@ mlartifacts/
 !/data/raw/.gitkeep
 /data/pipeline/
 /data/verify/
+/data/demo/
 /reports/drift_*.json
 /reports/.drift-*

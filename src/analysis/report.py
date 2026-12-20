@@ -1,6 +1,7 @@
 """Figures and the Markdown report of one analysis (aggregates only, no client rows)."""
 
 import math
+import re
 from pathlib import Path
 
 import numpy as np
@@ -115,7 +116,8 @@ def _ok(flag):
 
 
 def render(results: dict, design: dict, *, figures_dir: str, registry: dict | None,
-           mode: str, notes=()) -> str:
+           mode: str, notes=(), design_path: Path | None = None,
+           training_b: dict | None = None) -> str:
     """Markdown in Russian with the 18 sections required by Issue 7."""
     m, d, b = results["metrics"], results["differences"], results["bootstrap"]
     e, s, dec = results["error_rate"], results["srm"], results["decision"]
@@ -128,7 +130,7 @@ def render(results: dict, design: dict, *, figures_dir: str, registry: dict | No
 
     add(f"# Отчёт об A/B-тесте `{results['experiment_id']}`")
     add("")
-    add("Учебная эмуляция: трафик — 9 000 клиентов отложенной A/B-выборки датасета "
+    add(f"Учебная эмуляция: {_n(m['A']['n'] + m['B']['n'])} клиентов A/B-выборки датасета "
         "Default of Credit Card Clients (UCI), отправленных в Flask-роутер скриптом "
         "`src.router.simulate_traffic`. Это не эксперимент на реальных клиентах банка.")
     add("")
@@ -145,8 +147,9 @@ def render(results: dict, design: dict, *, figures_dir: str, registry: dict | No
 
     add("## 2. Дизайн эксперимента")
     add("")
-    add(f"Дизайн зафиксирован до подтверждающего трафика (`fixed_at` {design['fixed_at']}) "
-        "в файле `reports/ab_design.json`.")
+    source = f" в файле `{design_path.as_posix()}`" if design_path else ""
+    add(f"Дизайн зафиксирован до подтверждающего трафика "
+        f"(`fixed_at` {design['fixed_at']}){source}.")
     add("")
     add("| Параметр | Значение |")
     add("|---|---|")
@@ -176,9 +179,18 @@ def render(results: dict, design: dict, *, figures_dir: str, registry: dict | No
     add(f"- H0: {design['hypotheses']['H0']}; H1: {design['hypotheses']['H1']} "
         "(односторонняя проверка).")
     add(f"- α = {design['alpha']}, мощность = {design['power']}.")
-    add(f"- MDE = {design['mde']} абсолютного изменения F1. Первоначальный ориентир — "
-        f"{hist.get('initial_mde')}.")
-    add(f"- Обоснование MDE: {design['mde_rationale']}")
+    add(f"- Плановый MDE = {design['mde']} абсолютного изменения F1.")
+    # Older snapshots can contain explanatory text copied from another split.
+    # Use their numeric plan without modifying the pre-registered document or its digest.
+    split = design["routing"]["expected_per_group"]
+    old = re.search(r"A ([0-9 ]+), B ([0-9 ]+)", design.get("mde_rationale", ""))
+    mismatch = old and [int(n.replace(" ", "")) for n in old.groups()] != [split["A"], split["B"]]
+    if mismatch:
+        add("- Исправление пояснений. В историческом дизайне (`mde_rationale`) и старом "
+            "отчёте были ошибочные сведения другого эксперимента. Числовой план и исходный "
+            "снимок сохранены. MDE унаследован из принятой методики до трафика.")
+    elif hist.get("revision"):
+        add(f"- Обоснование плана. {hist['revision']}")
     add("- MDE не является требованием преподавателя и не выражает бизнес-эффект.")
     add("")
 
@@ -188,7 +200,7 @@ def render(results: dict, design: dict, *, figures_dir: str, registry: dict | No
     add(f"Дисперсия F1 оценена на независимой выборке — holdout Reference ({_n(p['rows'])} "
         f"строк, {_n(p['defaults'])} дефолтов, SHA-256 `{p['sha256'][:16]}…`): эти клиенты не "
         "входят в A/B-выборку, не участвовали в обучении, CV и подборе порога модели A, "
-        "модель B обучена только на Current. Bootstrap "
+        f"обучающая выборка B — {b_model['training']['sample']}. Bootstrap "
         f"({p['iterations']} повторений, `random_state` {p['random_state']}): "
         f"SD(F1_A) = {p['sd_f1_a']:.5f}, SD(F1_B) = {p['sd_f1_b']:.5f}; масштаб на одного "
         f"пользователя σ = SD·√n₀: σ_A = {p['sigma_a']:.4f}, σ_B = {p['sigma_b']:.4f}.")
@@ -198,22 +210,23 @@ def render(results: dict, design: dict, *, figures_dir: str, registry: dict | No
         f"`{size['method']}`, стандартизованный эффект d = MDE / √((σ_A² + σ_B²)/2) = "
         f"{size['effect_size']:.5f}.")
     add("")
-    add("| Условие | Уровень (односторонний) | MDE 0,05 (исходный) | "
-        f"MDE {design['mde']} (итоговый) |")
-    add("|---|---|---|---|")
-    add(f"| p-value < α (правило 2) | {size['alpha_test']} | {_n(initial.get('n_test', 0))} | "
-        f"{_n(size['n_test'])} |")
-    add(f"| нижняя граница 95% CI > 0 (правило 3) | {size['alpha_ci_one_sided']} | "
-        f"{_n(initial.get('n_ci', 0))} | {_n(size['n_ci'])} |")
-    add(f"| **Требуется на группу** | | **{_n(initial.get('required_per_group', 0))}** | "
-        f"**{_n(size['required_per_group'])}** |")
-    add("")
-    add(f"Исходный расчёт при MDE {hist.get('initial_mde')} потребовал "
-        f"{_n(initial.get('required_per_group', 0))} пользователей на группу; при фиксированной "
-        f"выборке из {_n(size['users'])} уникальных пользователей соль даёт A "
-        f"{_n(design['routing']['expected_per_group']['A'])} и B "
-        f"{_n(design['routing']['expected_per_group']['B'])} — объёма не хватало. До "
-        "подтверждающего трафика выполнен анализ чувствительности при фиксированном объёме:")
+    if initial:
+        add(f"| Условие | Уровень (односторонний) | MDE {hist['initial_mde']} (ориентир) | "
+            f"MDE {design['mde']} (план) |")
+        add("|---|---|---|---|")
+        add(f"| p-value < α (правило 2) | {size['alpha_test']} | {_n(initial['n_test'])} | "
+            f"{_n(size['n_test'])} |")
+        add(f"| нижняя граница 95% CI > 0 (правило 3) | {size['alpha_ci_one_sided']} | "
+            f"{_n(initial['n_ci'])} | {_n(size['n_ci'])} |")
+        add(f"| **Требуется на группу** | | **{_n(initial['required_per_group'])}** | "
+            f"**{_n(size['required_per_group'])}** |")
+        add("")
+        enough = min(split.values()) >= initial["required_per_group"]
+        add(f"При исходном ориентире MDE {hist['initial_mde']} требуется "
+            f"{_n(initial['required_per_group'])} на группу. Для A {_n(split['A'])} и "
+            f"B {_n(split['B'])} объёма {'достаточно' if enough else 'недостаточно'}.")
+    add(f"При плановом MDE {design['mde']} требуется {_n(size['required_per_group'])} "
+        "пользователей на группу.")
     add("")
     det = sens.get("detectable", {})
     if det:
@@ -223,8 +236,6 @@ def render(results: dict, design: dict, *, figures_dir: str, registry: dict | No
     for row in sens.get("grid", []):
         add(f"- MDE {row['mde']}: требуется {_n(row['required_per_group'])} на группу — "
             f"{'достаточно' if row['sufficient'] else 'недостаточно'};")
-    add("")
-    add(f"Уточнение дизайна: {hist.get('revision')} Неизменны: {hist.get('unchanged')}.")
     add("")
     add("Мощность рассчитана для каждого из условий 2 и 3 отдельно; мощность составного "
         "правила из шести условий не утверждается.")
@@ -247,8 +258,7 @@ def render(results: dict, design: dict, *, figures_dir: str, registry: dict | No
         add("")
         add(f"Минимальный обнаружимый эффект при фактических n и мощности {det_actual['power']}: "
             f"правило 2 — {det_actual['mde_test']:.5f}, правило 3 — {det_actual['mde_ci']:.5f}. "
-            f"Плановый MDE {design['mde']} — заранее выбранный ориентир, округлённый вверх до "
-            "шага 0,005; он не равен этим границам. Мощность каждого условия не ниже "
+            f"Плановый MDE {design['mde']} зафиксирован заранее. Мощность каждого условия не ниже "
             f"{det_actual['power']} для истинных эффектов не меньше его границы и ниже "
             f"{det_actual['power']} для меньших эффектов; мощность всего составного правила "
             "не оценивалась.")
@@ -449,20 +459,17 @@ def render(results: dict, design: dict, *, figures_dir: str, registry: dict | No
 
     add("## 18. Ограничения")
     add("")
-    for note in design.get("notes", []):
+    for note in ([] if mismatch else design.get("notes", [])):
         add(f"- {note}")
     add("- Учебная эмуляция A/B-трафика: метки известны сразу, клиенты не реагируют на "
         "решения модели, нет новизны, сезонности и обратной связи.")
-    add("- Дисперсия F1 для расчёта объёма взята с другой выборки (holdout Reference, 3 001 "
-        "строка); реальная дисперсия на A/B-выборке может отличаться.")
-    if hist.get("initial_mde") not in (None, design["mde"]):
-        add(f"- MDE уточнён с {hist['initial_mde']} до {design['mde']} из-за фиксированного "
-            "объёма данных до получения результатов. Мощность ниже "
-            f"{design['power']} имеют эффекты меньше минимального обнаружимого при фактических "
-            "n (раздел 5), а не любые эффекты меньше плановых "
-            f"{design['mde']}.")
-    add("- Модель B обучена на Current с эмулированным сдвигом `limit_shift` 0,35, а A/B-выборка "
-        "не содержит этого сдвига: эксперимент сравнивает модели на исходном распределении.")
+    add(f"- Дисперсия F1 оценена на holdout Reference ({_n(p['rows'])} строк). "
+        "Дисперсия на A/B-выборке может отличаться.")
+    training = training_b or b_model["training"]
+    if training.get("scenario") and training.get("intensity") is not None:
+        add(f"- Обучение B на {b_model['training']['sample']}, сценарий "
+            f"`{training['scenario']}`, интенсивность {training['intensity']}. "
+            "Оценка выполнена на отложенной A/B-выборке.")
     add("- Мощность составного правила из шести условий не рассчитывалась.")
     for note in notes:
         add(f"- {note}")

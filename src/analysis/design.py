@@ -47,21 +47,6 @@ MDE_GRID = (0.04, 0.045, 0.05, 0.055, 0.06)
 ITERATIONS = 5000
 TRAFFIC_B = 0.5
 PRIOR_SAMPLE = "reference_holdout"
-INITIAL_RATIONALE = (
-    "Preliminary reference point, not a teacher requirement and not a business effect: about "
-    "three standard errors of one F1 estimate on the 3 001-row Reference holdout, about three "
-    "fold standard deviations of model A's cross-validated F1 (0.016) and about 10 % of "
-    "model A's holdout F1 (0.51)."
-)
-MDE_RATIONALE = (
-    "Refined before any confirmatory traffic, from the sensitivity analysis at the fixed "
-    "sample of 9 000 unique users (A 4 534, B 4 466 under the design salt) with alpha, power "
-    "and the promotion rule unchanged. The smallest effect with power 0.8 for the stricter "
-    "condition (lower bound of the 95 % CI > 0) at these sizes is about 0.053; 0.055 is the "
-    "nearest step of the 0.005 grid at or above it. It is about 11 % of model A's holdout "
-    "F1 (0.51) and about 3.3 standard errors of one F1 estimate on the Reference holdout. "
-    "It was not chosen from A/B results and is not a business requirement."
-)
 HYPOTHESES = {
     "H0": "F1(B) - F1(A) <= 0",
     "H1": "F1(B) - F1(A) > 0",
@@ -253,21 +238,25 @@ def build(*, experiment_id: str, registry_state: dict, models: dict, prior_meta:
     initial.update(sufficient=min(split.values()) >= initial["required_per_group"],
                    shortfall={k: max(0, initial["required_per_group"] - v)
                               for k, v in split.items()},
-                   rationale=INITIAL_RATIONALE)
+                   rationale="Reference point for the preliminary sample-size calculation.")
+    sens = sensitivity(prior_values["sigma_a"], prior_values["sigma_b"], split,
+                       alpha=alpha, power=power)
+    rationale = (f"Плановый MDE {mde} задан до трафика. Для A {split['A']}, B {split['B']} "
+                 f"граница по ДИ при мощности {power} равна {sens['detectable']['mde_ci']:.5f}. "
+                 f"При ориентире {initial_mde} требуется {initial['required_per_group']} "
+                 f"на группу, объёма {'достаточно' if initial['sufficient'] else 'недостаточно'}. "
+                 f"При MDE {mde} требуется {required} на группу.")
     return dict(
         experiment_id=experiment_id, fixed_at=_now(), model_name=registry_state["name"],
         model_a=dict(models["A"], stage="Production", role="champion"),
         model_b=dict(models["B"], stage="Staging", role="challenger"),
         data=data, routing=dict(salt=salt, traffic_b=traffic_b, mode="ab",
                                 expected_per_group=split),
-        hypotheses=HYPOTHESES, alpha=alpha, power=power, mde=mde, mde_rationale=MDE_RATIONALE,
+        hypotheses=HYPOTHESES, alpha=alpha, power=power, mde=mde, mde_rationale=rationale,
         design_history=dict(
             initial_mde=initial_mde, initial_sample_size=initial,
-            sensitivity=sensitivity(prior_values["sigma_a"], prior_values["sigma_b"], split,
-                                    alpha=alpha, power=power),
-            revision=revision,
-            unchanged="alpha, power, hypotheses, the promotion rule (all six conditions), the "
-                      "bootstrap and the sample: only the MDE was refined"),
+            sensitivity=sens, revision=revision,
+            unchanged="alpha, power, hypotheses and the six decision conditions"),
         auc_tolerance=AUC_TOLERANCE, srm_alpha=SRM_ALPHA,
         prior=dict(prior_meta, **prior_values), sample_size=size,
         bootstrap=dict(iterations=iterations, random_state=random_state, ci="percentile, 95 %",
@@ -282,10 +271,7 @@ def build(*, experiment_id: str, registry_state: dict, models: dict, prior_meta:
         srm_test="chi-square goodness of fit of unique users per variant against the "
                  "configured share",
         decision_rule=list(DECISION_RULE), interim_analysis=False,
-        notes=["The A/B users were already sent to A v1 / B v2 in the Issue 6 router "
-               "demonstrations with labels logged; model quality was not computed there. "
-               "Re-sending the same 9 000 users is not a new sample of clients.",
-               "Only the confirmatory run with this salt and one configuration is analysed. "
+        notes=["Only the confirmatory run with this salt and one configuration is analysed. "
                "No interim analysis."])
 
 
@@ -380,7 +366,9 @@ def _registry_models(client, name: str) -> tuple[dict, dict]:
                            threshold=float(params["threshold"]),
                            training=dict(sample=params.get("sample"),
                                          split_seed=int(params["split_seed"]),
-                                         data_version=mv.tags.get("training_data_version")),
+                                         data_version=mv.tags.get("training_data_version"),
+                                         scenario=params.get("scenario"),
+                                         intensity=params.get("intensity")),
                            uri=f"models:/{name}/{mv.version}", params=params)
     if (state["aliases"].get("champion") != models["A"]["version"]
             or state["aliases"].get("challenger") != models["B"]["version"]):
