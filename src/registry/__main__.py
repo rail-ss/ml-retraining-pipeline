@@ -30,6 +30,9 @@ def main(argv=None) -> dict:
     promote.add_argument("version", type=int)
     promote.add_argument("--reason", required=True)
     promote.add_argument("--operation-id", help="same ID for every retry of one decision")
+    archive = commands.add_parser("archive", help="Staging -> Archived after an A/B test")
+    archive.add_argument("version", type=int)
+    archive.add_argument("--reason", required=True)
     back = commands.add_parser("rollback", help="restore the previous Production version")
     back.add_argument("--reason", required=True)
     back.add_argument("--operation-id", help="reuse the same key for retries")
@@ -58,6 +61,8 @@ def main(argv=None) -> dict:
     if args.command == "promote":
         return registry.promote_to_production(args.version, reason=args.reason, name=name,
                                               operation_id=args.operation_id)
+    if args.command == "archive":
+        return registry.archive_challenger(args.version, reason=args.reason, name=name)
     if args.command == "rollback":
         return registry.rollback(reason=args.reason, name=name, operation_id=args.operation_id)
     return registry.run_cycle(args.report, args.run_name, version=args.version, name=name)

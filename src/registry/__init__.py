@@ -13,6 +13,7 @@ from src.registry.lifecycle import (
     RegistryError,
     RegistryStateError,
     acknowledge_rollback,
+    archive_challenger,
     evaluate_candidate,
     initialize_baseline,
     promote_to_production,
@@ -25,7 +26,8 @@ from src.registry.lifecycle import (
 
 __all__ = ["MODEL_NAME", "evaluate_candidate", "initialize_baseline", "promote_to_production",
            "recover", "register_model", "registry_state", "rollback", "run_cycle",
-           "acknowledge_rollback", "resolve_unknown", "RegistryError", "RegistryStateError",
+           "acknowledge_rollback", "archive_challenger", "resolve_unknown", "RegistryError",
+           "RegistryStateError",
            "OperationDiscarded", "OperationSuperseded", "OperationUnknown", "OperationConflict",
            "InvalidTransition", "NoRollbackTarget", "EvaluationUnavailable", "EvaluationInputError",
            "IndependenceError"]

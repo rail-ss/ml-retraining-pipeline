@@ -1240,6 +1240,58 @@ def promote_to_production(version: int, *, reason: str = "not specified",
     return _execute(client, name, intent)
 
 
+@_mlflow_errors
+def archive_challenger(version: int, *, reason: str, name: str = MODEL_NAME,
+                       client=None, expected_production: dict | None = None) -> dict:
+    """Move the Staging version to Archived after a negative A/B decision (Issue 7).
+
+    Production and the champion alias stay unchanged; challenger is removed with the empty
+    Staging. The move is journaled like every other transition. A repeat with the same
+    reason finds the version archived by this operation and changes nothing (changed=False);
+    any other non-Staging version is refused.
+
+    expected_production ({"version": N, "run_id": "..."}) is the Production the decision was
+    made against. It is compared with the Production the operation is planned against; the
+    plan itself re-reads the Registry and refuses any change, so a decision about another
+    champion never archives the challenger (InvalidTransition, nothing changed).
+    """
+    client = _client(client)
+    version = int(version)
+    if not isinstance(reason, str) or not reason.strip():
+        raise ValueError("Specify the reason of the archive decision")
+    _recover(client, name)
+    mv = client.get_model_version(name, str(version))
+    versions = _versions(client, name)
+    production, staging = _single(versions, PRODUCTION), _single(versions, STAGING)
+    last = max(history(mv), key=lambda e: e["seq"], default=None)
+    if (mv.current_stage == ARCHIVED and last and last["op"] == "ab_rejected"
+            and mv.tags.get("archive_basis") == reason):
+        _verify(client, name, _number(production), _number(staging))
+        return dict(version=version, production=_number(production), changed=False)
+    if mv.current_stage != STAGING:
+        raise InvalidTransition(f"Version {version} is {mv.current_stage}; only the Staging "
+                                "version can be archived by an A/B decision")
+    if production is None:
+        raise RegistryError("No Production version: nothing would serve after archiving")
+    prod = int(production.version)
+    if expected_production is not None and (
+            prod != int(expected_production["version"])
+            or production.run_id != expected_production["run_id"]):
+        raise InvalidTransition(
+            f"Production is version {prod} (run {production.run_id}), the decision was made "
+            f"against version {expected_production['version']} (run "
+            f"{expected_production['run_id']}); version {version} stays in Staging")
+    _verify(client, name, prod, version)
+    intent = _plan(client, name, op="archive", expected=_context(versions),
+                   transition=dict(version=version, stage=ARCHIVED, archive=False),
+                   after=dict(production=prod, staging=None),
+                   events=[{"version": version, "from": STAGING, "to": ARCHIVED,
+                            "op": "ab_rejected", "reason": reason}],
+                   tags={version: {"archive_basis": reason, "archived_at": _now()}},
+                   result=dict(version=version, production=prod, changed=True))
+    return _execute(client, name, intent)
+
+
 def _last_exit(mv) -> dict | None:
     last = max(history(mv), key=lambda e: e["seq"], default=None)
     if last and last["op"] == "replaced_in_production" and last["from"] == PRODUCTION:

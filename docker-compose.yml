@@ -116,6 +116,7 @@ services:
       - ./src:/opt/airflow/src:ro
       - ./data:/opt/airflow/data
       - ./logs:/opt/airflow/logs
+      - ./reports:/opt/airflow/reports:ro
     depends_on:
       mlflow:
         condition: service_healthy
